@@ -1,7 +1,62 @@
 <template>
   <div>
+    <div
+      v-if="showLogin"
+      class="auth-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="login-title"
+      @click.self="showLogin = false"
+    >
+      <form class="auth-card" @submit.prevent="handleLogin">
+        <button
+          type="button"
+          class="btn-close float-end"
+          aria-label="Close sign in"
+          @click="showLogin = false"
+        ></button>
+        <h2 id="login-title" class="h4 mb-3">Private account</h2>
+        <p class="text-muted">
+          Sign in to view your private profile and job-search records.
+        </p>
+        <label class="form-label" for="login-email">Email</label>
+        <input
+          id="login-email"
+          v-model="loginEmail"
+          class="form-control mb-3"
+          type="email"
+          autocomplete="username"
+          required
+        >
+        <label class="form-label" for="login-password">Password</label>
+        <input
+          id="login-password"
+          v-model="loginPassword"
+          class="form-control mb-3"
+          type="password"
+          autocomplete="current-password"
+          required
+        >
+        <div v-if="loginError" class="alert alert-danger" role="alert">
+          {{ loginError }}
+        </div>
+        <button
+          class="btn btn-primary w-100"
+          type="submit"
+          :disabled="loginLoading"
+        >
+          {{ loginLoading ? "Signing in..." : "Sign in" }}
+        </button>
+      </form>
+    </div>
+
     <!-- Navigation -->
-    <Navbar @navigate="handleNavigate" />
+    <Navbar
+      :is-authenticated="isAuthenticated"
+      @navigate="handleNavigate"
+      @login="showLogin = true"
+      @logout="handleLogout"
+    />
 
     <main v-if="activePage === 'dashboard'" class="container py-5">
       <!-- Page Header -->
@@ -121,7 +176,7 @@
 </section>
 
       <!-- Search -->
-<section class="mb-5">
+<section id="job-search-section" class="mb-5">
   <h3 class="fw-bold mb-3">Find Your Next Opportunity</h3>
 
   <div class="card border-0 shadow-sm p-3">
@@ -134,7 +189,7 @@
           type="text"
           class="form-control"
           placeholder="Search job title or skill..."
-          @input="filterJobs"
+          @input="scheduleJobSearch"
         />
       </div>
 
@@ -145,7 +200,7 @@
           type="text"
           class="form-control"
           placeholder="Search location..."
-          @input="filterJobs"
+          @input="scheduleJobSearch"
         />
       </div>
 
@@ -161,7 +216,7 @@
           <option value="Full-time">Full-time</option>
           <option value="Part-time">Part-time</option>
           <option value="Contract">Contract</option>
-          <option value="Fresher">Fresher</option>
+          <option value="Fresher">Fresher Friendly</option>
         </select>
       </div>
 
@@ -169,7 +224,7 @@
       <div class="col-md-2">
         <button
           class="btn btn-dark w-100"
-          @click="filterJobs"
+          @click="loadJobs"
         >
           Search
         </button>
@@ -236,6 +291,35 @@
   </div>
 </section>
 
+<div
+  v-if="profileError"
+  class="alert alert-warning"
+  role="status"
+>
+  {{ profileError }}
+</div>
+<div
+  v-if="isPhase6TestMode"
+  class="alert"
+  role="status"
+>
+  PHASE 6 TEST DATA — These are seven previously retrieved Adzuna
+  and Greenhouse listings, not live results. Provider discovery remains
+  disabled. Saving jobs and marking them as applied are disabled in this mode.
+</div>
+<div
+  v-if="jobProviderFeedback"
+  class="alert"
+  :class="
+    jobProviderFeedback.kind === 'disabled'
+      ? 'alert-info'
+      : 'alert-warning'
+  "
+  role="status"
+>
+  {{ jobProviderFeedback.message }}
+</div>
+
       <!-- Job Listings -->
       <section>
         <div class="d-flex justify-content-between align-items-center mb-4">
@@ -259,9 +343,23 @@
 
         <!-- Empty State -->
         <div v-else-if="filteredJobs.length === 0" class="text-center py-5">
-          <h5>No jobs found</h5>
+          <h5>
+            {{
+              jobProviderFeedback?.kind === "disabled"
+                ? "Job discovery disabled"
+                : jobProviderFeedback?.kind === "configuration"
+                  ? "Provider configuration incomplete"
+                  : "No jobs found"
+            }}
+          </h5>
           <p class="text-muted">
-            Try another keyword or location.
+            {{
+              ["disabled", "configuration"].includes(
+                jobProviderFeedback?.kind
+              )
+                ? "See the provider status above for setup details."
+                : "Try another keyword or location."
+            }}
           </p>
         </div>
 
@@ -274,7 +372,7 @@
 >
   <JobCard
    :job="job"
-   :is-saved="savedJobIds.includes(job.id)"
+   :is-saved="isJobSaved(job.id)"
    :application-status="getApplicationStatus(job.id)"
    @save="handleSaveJob"
    @view-details="handleViewDetails"
@@ -354,15 +452,32 @@
 
   <div v-else class="row g-4">
     <div
-      v-for="job in savedJobs"
+      v-for="job in matchedSavedJobs"
       :key="job.id"
       class="col-md-6 col-lg-4"
     >
       <div class="card border-0 shadow-sm h-100">
         <div class="card-body d-flex flex-column">
-          <span class="badge bg-success-subtle text-success align-self-start mb-3">
-            {{ job.match_score }}% Match
-          </span>
+          <span
+  v-if="job.matchScoreSource === 'current'"
+  class="badge bg-success-subtle text-success align-self-start mb-3"
+>
+  {{ job.displayedMatchScore }}% Current Match
+</span>
+
+<span
+  v-else-if="job.matchScoreSource === 'saved-time'"
+  class="badge bg-secondary-subtle text-secondary align-self-start mb-3"
+>
+  {{ job.displayedMatchScore }}% Saved-time Match
+</span>
+
+<span
+  v-else
+  class="badge bg-light text-dark align-self-start mb-3"
+>
+  Complete profile to see match
+</span>
 
           <h5 class="fw-bold">{{ job.title }}</h5>
           <p class="text-muted mb-2">{{ job.company }}</p>
@@ -554,7 +669,12 @@
   </div>
 </main>
 
-<ProfileForm v-else-if="activePage === 'profile'" />
+<ProfileForm
+  v-else-if="activePage === 'profile'"
+  :key="isDemoMode ? 'demo-profile' : 'private-profile'"
+  :demo-mode="isDemoMode"
+  @profile-saved="handleProfileSaved"
+/>
 
 <!-- Job Details Modal -->
 <div
@@ -617,14 +737,34 @@
               <strong class="text-success">
                 {{ selectedJob.match_score }}%
               </strong>
+              <small
+  v-if="
+    selectedJob.match_breakdown &&
+    !selectedJob.match_breakdown.skills.available
+  "
+  class="text-muted d-block mt-1"
+>
+  Partial score — job skill information is unavailable.
+</small>
             </div>
           </div>
 
         </div>
 
+        <div class="col-md-4">
+  <div class="bg-light rounded p-3 h-100">
+    <small class="text-muted d-block">
+      Recommendation Suitability
+    </small>
+    <strong>
+      {{ selectedJob.recommendation_suitability_label || "Not assessed" }}
+    </strong>
+  </div>
+</div>
+
         <!-- Skills -->
         <div class="mb-4">
-          <h5 class="fw-bold mb-3">Required Skills</h5>
+          <h5 class="fw-bold mb-3">Skills Mentioned</h5>
 
           <span
             v-for="skill in selectedJob.skills"
@@ -764,14 +904,14 @@
           type="button"
           class="btn"
           :class="
-            savedJobIds.includes(selectedJob.id)
+            isJobSaved(selectedJob.id)
               ? 'btn-success'
               : 'btn-outline-primary'
           "
           @click="handleSaveJob(selectedJob)"
         >
           {{
-            savedJobIds.includes(selectedJob.id)
+            isJobSaved(selectedJob.id)
               ? "✓ Saved"
               : "Save Job"
           }}
@@ -786,6 +926,7 @@
         </button>
 
         <a
+          v-if="isSafeApplicationUrl(selectedJob.apply_url)"
           :href="selectedJob.apply_url"
           target="_blank"
           rel="noopener noreferrer"
@@ -793,6 +934,13 @@
         >
           Apply Now ↗
         </a>
+        <span
+          v-else
+          class="btn btn-outline-secondary disabled"
+          aria-disabled="true"
+        >
+          Application link unavailable
+        </span>
 
       </div>
 
@@ -805,18 +953,62 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, watch } from "vue";
-const isDemoMode = import.meta.env.VITE_DEMO_MODE === "true";
+import {
+  ref,
+  computed,
+  onMounted,
+  onUnmounted,
+  watch,
+  nextTick,
+} from "vue";
+const isAuthenticated = ref(false);
+const isDemoMode = computed(() => !isAuthenticated.value);
+const showLogin = ref(false);
+const loginEmail = ref("");
+const loginPassword = ref("");
+const loginError = ref("");
+const loginLoading = ref(false);
+const isPhase6TestMode =
+  import.meta.env.DEV &&
+  new URLSearchParams(window.location.search).get("testJobs") === "1";
 
 import Navbar from "./components/Navbar.vue";
 import StatsCard from "./components/StatsCard.vue";
 import JobCard from "./components/JobCard.vue";
 import ProfileForm from "./components/ProfileForm.vue";
-
+import {
+  getFresherSuitability,
+  parseExperienceRequirement,
+  scoreExperienceMatch,
+} from "./utils/jobIndicators.js";
+import { calculateMatchScore } from "./utils/matchScoring.js";
+import {
+  getReminderCounts,
+  getReminderStatus,
+} from "./utils/reminderStatus.js";
+import { createLocalDateRefresh } from "./utils/localDateRefresh.js";
+import { sameJobId } from "./utils/jobIdentity.js";
+import { loadDashboardData } from "./utils/dashboardData.js";
+import { getJobProviderFeedback } from "./utils/jobProviderStatus.js";
+import {
+  getSavedJobIds,
+  removeSavedJob,
+  upsertSavedJob,
+} from "./utils/savedJobState.js";
+import {
+  matchesJobTypeFilter,
+  matchesRemoteOnlyFilter,
+} from "./utils/jobFilters.js";
+import { matchesJobAgeFilter } from "./utils/jobAgeFilter.js";
+import { isSafeApplicationUrl } from "./utils/safeApplicationUrl.js";
 
 import {
+  getAuthSession,
+  getDemoApplications,
+  getDemoProfile,
+  getDemoSavedJobs,
   getJobs,
-  getProfile, 
+  getProfile,
   saveJob,
   getSavedJobs,
   deleteSavedJob,
@@ -824,9 +1016,21 @@ import {
   createApplication,
   updateApplication,
   deleteApplication,
+  login,
+  logout,
+  setCsrfToken,
 } from "./services/api";
+import { getMatchedSavedJobs } from "./utils/savedJobScoring.js";
+import {
+  getRecommendationSuitability,
+} from "./utils/recommendationSuitability.js";
+
 
 const activePage = ref("dashboard");
+const localDate = ref(new Date());
+const localDateRefresh = createLocalDateRefresh((currentDate) => {
+  localDate.value = currentDate;
+});
 
 const jobs = ref([]);
 const profile = ref(null);
@@ -836,11 +1040,13 @@ const jobType = ref("");
 const remoteOnly = ref(false);
 const sortBy = ref("match");
 const minMatch = ref(0);
-const jobAge = ref("1");
+const jobAge = ref(isPhase6TestMode ? "7" : "1");
 const currentPage = ref(1);
 const jobsPerPage = ref(5);
 const loading = ref(false);
 const error = ref("");
+const profileError = ref("");
+const jobProviderFeedback = ref(null);
 const savedJobs = ref([]);
 const savedJobIds = ref([]);
 const selectedJob = ref(null);
@@ -866,41 +1072,122 @@ const savedJobsError = ref("");
 
 
 async function loadJobs() {
+  if (searchDebounceTimer) {
+    clearTimeout(searchDebounceTimer);
+    searchDebounceTimer = null;
+  }
+
+  const requestKey = getJobSearchKey();
+
+  if (loading.value) {
+    pendingSearchKey =
+      requestKey === activeSearchKey ? null : requestKey;
+    return;
+  }
+
+  activeSearchKey = requestKey;
   loading.value = true;
   error.value = "";
+  jobProviderFeedback.value = null;
 
   try {
-    const [jobsData, profileData] = await Promise.all([
-      getJobs(
-  keyword.value.trim() || "data analyst",
-  location.value.trim() || "Bengaluru",
-  Number(jobAge.value)
-),
-      getProfile(),
-    ]);
+    const dashboardData = await loadDashboardData(
+      () => {
+        if (isPhase6TestMode) {
+          return import("./dev/phase6Jobs.json").then(
+            (module) => module.default,
+          );
+        }
+        return getJobs(
+          keyword.value.trim(),
+          location.value.trim() || "Bengaluru",
+          Number(jobAge.value),
+            );
+      },
+      () => isDemoMode.value ? getDemoProfile() : getProfile(),
+    );
+    const jobsResponse = dashboardData.jobs;
 
-    jobs.value = Array.isArray(jobsData)
-      ? jobsData
-      : jobsData.jobs || [];
+    const providerFeedback = isPhase6TestMode
+  ? null
+  : getJobProviderFeedback(jobsResponse);
 
-    profile.value = profileData;
+if (providerFeedback?.kind === "error") {
+  error.value = providerFeedback.message;
+}
+
+jobProviderFeedback.value = providerFeedback;
+
+    jobs.value = Array.isArray(jobsResponse)
+      ? jobsResponse
+      : Array.isArray(jobsResponse?.jobs)
+        ? jobsResponse.jobs
+        : [];
+
+    profile.value = dashboardData.profile;
+    profileError.value = dashboardData.profileError
+      ? "Your profile could not be loaded. Jobs are shown without personalized match scores."
+      : dashboardData.profile
+        ? ""
+        : "No profile is available. Jobs are shown without personalized match scores.";
+
+    if (dashboardData.profileError) {
+      console.error("Error loading profile:", dashboardData.profileError);
+    }
   } catch (err) {
-    console.error("Error loading dashboard data:", err);
+    console.error("Error loading jobs:", err);
 
     error.value =
-      "Unable to load jobs or profile. Please check that your backend is running and your profile is saved.";
+      "Unable to load jobs. Please check that your backend is running.";
   } finally {
     loading.value = false;
+    activeSearchKey = null;
+
+    const shouldLoadPendingSearch =
+      pendingSearchKey !== null &&
+      pendingSearchKey === getJobSearchKey();
+    pendingSearchKey = null;
+
+    if (shouldLoadPendingSearch) {
+      void loadJobs();
+    }
   }
 }
 
+let searchDebounceTimer = null;
+let activeSearchKey = null;
+let pendingSearchKey = null;
+
+function getJobSearchKey() {
+  return JSON.stringify([
+    keyword.value.trim(),
+    location.value.trim() || "Bengaluru",
+    Number(jobAge.value),
+  ]);
+}
+
+function scheduleJobSearch() {
+  if (searchDebounceTimer) {
+    clearTimeout(searchDebounceTimer);
+  }
+
+  searchDebounceTimer = setTimeout(() => {
+    searchDebounceTimer = null;
+    loadJobs();
+  }, 600);
+}
+
 async function handleSaveJob(job) {
-  if (isDemoMode) {
+  if (isPhase6TestMode) {
+  alert("Saving is disabled in Phase 6 test mode.");
+  return;
+}
+  if (isDemoMode.value) {
     alert("Saving jobs is disabled in this public demo.");
     return;
   }
   try {
-    if (savedJobIds.value.includes(job.id)) {
+    if (isJobSaved(job.id)) {
       return;
     }
 
@@ -914,7 +1201,12 @@ async function handleSaveJob(job) {
       match_score: job.match_score,
     });
 
-    savedJobIds.value.push(job.id);
+    if (!response?.job) {
+      throw new Error("Save response did not include the saved job");
+    }
+
+    savedJobs.value = upsertSavedJob(savedJobs.value, response.job);
+    savedJobIds.value = getSavedJobIds(savedJobs.value);
 
     alert(response.message);
   } catch (err) {
@@ -928,27 +1220,19 @@ async function handleSaveJob(job) {
 }
 
 async function loadSavedJobs() {
-  if (isDemoMode) {
-    savedJobs.value = [];
-    savedJobIds.value = [];
-    savedJobsError.value = "";
-    savedJobsLoading.value = false;
-    return;
-  }
-
   savedJobsLoading.value = true;
   savedJobsError.value = "";
 
   try {
-    const data = await getSavedJobs();
+    const data = isDemoMode.value
+      ? await getDemoSavedJobs()
+      : await getSavedJobs();
 
     savedJobs.value = Array.isArray(data)
       ? data
       : data.saved_jobs || [];
 
-    savedJobIds.value = savedJobs.value.map(
-      (job) => job.job_id
-    );
+    savedJobIds.value = getSavedJobIds(savedJobs.value);
   } catch (err) {
     console.error("Error loading saved jobs:", err);
     savedJobsError.value = "Unable to load saved jobs. Please try again.";
@@ -958,7 +1242,7 @@ async function loadSavedJobs() {
 }
 
 async function handleDeleteSavedJob(savedJobId) {
-  if (isDemoMode) {
+  if (isDemoMode.value) {
     alert("Deleting saved jobs is disabled in this public demo.");
     return;
   }
@@ -970,9 +1254,8 @@ async function handleDeleteSavedJob(savedJobId) {
 
   try {
     await deleteSavedJob(savedJobId);
-    savedJobs.value = savedJobs.value.filter(
-      (job) => job.id !== savedJobId
-    );
+    savedJobs.value = removeSavedJob(savedJobs.value, savedJobId);
+    savedJobIds.value = getSavedJobIds(savedJobs.value);
   } catch (err) {
     console.error("Error deleting saved job:", err);
     alert("Unable to remove this job. Please try again.");
@@ -980,7 +1263,11 @@ async function handleDeleteSavedJob(savedJobId) {
 }
 
 async function handleMarkApplied(job) {
-  if (isDemoMode) {
+  if (isPhase6TestMode) {
+  alert("Application tracking is disabled in Phase 6 test mode.");
+  return;
+}
+  if (isDemoMode.value) {
     alert("Application tracking is disabled in this public demo.");
     return;
   }
@@ -989,7 +1276,7 @@ async function handleMarkApplied(job) {
 
     // Prevent duplicate applications
     const alreadyApplied = applications.value.some(
-      (app) => app.job_id === jobId
+      (app) => sameJobId(app.job_id, jobId)
     );
 
     if (alreadyApplied) {
@@ -1019,18 +1306,13 @@ async function handleMarkApplied(job) {
 }
 
 async function loadApplications() {
-  if (isDemoMode) {
-    applications.value = [];
-    applicationsError.value = "";
-    applicationsLoading.value = false;
-    return;
-  }
-
   applicationsLoading.value = true;
   applicationsError.value = "";
 
   try {
-    const data = await getApplications();
+    const data = isDemoMode.value
+      ? await getDemoApplications()
+      : await getApplications();
 
     applications.value = Array.isArray(data)
       ? data
@@ -1044,7 +1326,7 @@ async function loadApplications() {
 }
 
 async function handleUpdateApplication(applicationId, status) {
-  if (isDemoMode) {
+  if (isDemoMode.value) {
     alert("Updating application status is disabled in this public demo.");
     return;
   }
@@ -1065,7 +1347,7 @@ async function handleUpdateApplication(applicationId, status) {
 }
 
 async function handleSaveNotes(application) {
-  if (isDemoMode) {
+  if (isDemoMode.value) {
     alert("Editing application notes is disabled in this public demo.");
     return;
   }
@@ -1082,7 +1364,7 @@ async function handleSaveNotes(application) {
 }
 
 async function handleSaveFollowUp(application) {
-  if (isDemoMode) {
+  if (isDemoMode.value) {
     alert("Editing follow-up reminders is disabled in this public demo.");
     return;
   }
@@ -1099,7 +1381,7 @@ async function handleSaveFollowUp(application) {
 }
 
 async function handleDeleteApplication(applicationId) {
-  if (isDemoMode) {
+  if (isDemoMode.value) {
     alert("Deleting applications is disabled in this public demo.");
     return;
   }
@@ -1124,10 +1406,16 @@ async function handleDeleteApplication(applicationId) {
 
 function getApplicationStatus(jobId) {
   const application = applications.value.find(
-    (app) => String(app.job_id) === String(jobId)
+    (app) => sameJobId(app.job_id, jobId)
   );
 
   return application?.status || "";
+}
+
+function isJobSaved(jobId) {
+  return savedJobIds.value.some((savedJobId) =>
+    sameJobId(savedJobId, jobId)
+  );
 }
 
 
@@ -1143,270 +1431,25 @@ function normalizeLocation(value) {
     .replace(/\bbangalore\b/g, "bengaluru");
 }
 
-
-
-
-
-function normalizeSkill(skill) {
-  const value = normalize(String(skill || ""))
-    .replace(/[._-]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-
-  const aliases = {
-    // Machine Learning / AI
-    "ml": "machine learning",
-    "machine learning": "machine learning",
-    "ai": "artificial intelligence",
-    "artificial intelligence": "artificial intelligence",
-    "genai": "generative ai",
-    "generative ai": "generative ai",
-
-    // APIs
-    "rest api": "rest api",
-    "rest apis": "rest api",
-    "restful api": "rest api",
-    "restful apis": "rest api",
-
-    // Python / Data Science
-    "python": "python",
-    "pandas": "pandas",
-    "numpy": "numpy",
-    "scikit learn": "scikit-learn",
-    "sklearn": "scikit-learn",
-    "scikit-learn": "scikit-learn",
-
-    // Databases
-    "postgres": "postgresql",
-    "postgresql": "postgresql",
-    "mongo": "mongodb",
-    "mongodb": "mongodb",
-    "sql": "sql",
-
-    // BI / Analytics
-    "powerbi": "power bi",
-    "power bi": "power bi",
-
-    // Programming languages
-    "js": "javascript",
-    "javascript": "javascript",
-    "nodejs": "node.js",
-    "node js": "node.js",
-    "node.js": "node.js",
-    "ts": "typescript",
-    "typescript": "typescript",
-
-    // Cloud / Data platforms
-    "gcp": "google cloud",
-    "google cloud": "google cloud",
-    "aws": "aws",
-    "amazon web services": "aws",
-    "azure": "azure",
-    "bigquery": "bigquery",
-    "big query": "bigquery",
-
-    // Version control
-    "git": "git",
-    "github": "github",
-  };
-
-  return aliases[value] || value;
-}
-
-
-
-function parseExperienceRequirement(experience) {
-  const value = normalize(experience || "");
-
-  if (!value || value === "not specified") {
-    return { type: "unknown", min: null, max: null };
-  }
-
-  if (
-    /\b(fresher|entry[- ]level|no experience|graduate|intern(ship)?)\b/i.test(value)
-  ) {
-    return { type: "entry", min: 0, max: 0 };
-  }
-
-  const numbers = value.match(/\d+(?:\.\d+)?/g);
-
-  if (!numbers) {
-    return { type: "unknown", min: null, max: null };
-  }
-
-  const min = Number(numbers[0]);
-  const max = numbers.length > 1 ? Number(numbers[1]) : null;
-
-  if (/\+|and above|or more|minimum|at least/i.test(value)) {
-    return { type: "minimum", min, max: null };
-  }
-
-  if (max !== null) {
-    return { type: "range", min, max };
-  }
-
-  return { type: "exact", min, max: null };
-}
-
-function calculateMatchScore(job, userProfile) {
-  if (!userProfile) {
-    return {
-      score: 0,
-      breakdown: null,
-    };
-  }
-
-  let score = 0;
-
-  // Match breakdown
-  const breakdown = {
-    skills: {
-      score: 0,
-      max: 50,
-      matched: [],
-      unmatched: [],
-      available: false,
-    },
-    role: {
-      score: 0,
-      max: 20,
-      matched: false,
-    },
-    location: {
-      score: 0,
-      max: 15,
-      matched: false,
-    },
-    experience: {
-      score: 0,
-      max: 15,
-      matched: false,
-    },
-  };
-
-  // 1. Skills Match (50%)
-
-const userSkills = [
-  ...new Set((userProfile.skills || []).map(normalizeSkill)),
-];
-
-const jobSkills = [
-  ...new Set((job.skills || []).map(normalizeSkill)),
-];
-
-if (jobSkills.length > 0 && userSkills.length > 0) {
-  breakdown.skills.available = true;
-
-  const matchingSkills = jobSkills.filter((skill) =>
-    userSkills.includes(skill)
-  );
-
-  const unmatchedSkills = jobSkills.filter(
-    (skill) => !userSkills.includes(skill)
-  );
-
-  const skillScore =
-    (matchingSkills.length / jobSkills.length) * 50;
-
-  score += skillScore;
-  breakdown.skills.score = Math.round(skillScore);
-  breakdown.skills.matched = matchingSkills;
-  breakdown.skills.unmatched = unmatchedSkills;
-}
-
-  // 2. Preferred Role Match (20%)
-  const preferredRoles = (
-    userProfile.preferred_roles || []
-  ).map(normalize);
-
-  const jobTitle = normalize(job.title);
-
-  const roleMatches = preferredRoles.some(
-    (role) =>
-      role &&
-      (jobTitle.includes(role) || role.includes(jobTitle))
-  );
-
-  if (roleMatches) {
-    score += 20;
-    breakdown.role.score = 20;
-    breakdown.role.matched = true;
-  }
-
-  
-  // 3. Location Match (15%)
-  const preferredLocations = (
-    userProfile.preferred_locations || []
-  ).map(normalizeLocation);
-
-  const jobLocation = normalizeLocation(job.location);
-
-  const isRemoteJob =
-    job.remote === true ||
-    /\b(remote|work from home|wfh)\b/i.test(
-      `${job.location || ""} ${job.title || ""} ${job.description || ""}`
+function isRemoteIndiaLocation(value) {
+  const normalized = normalize(value);
+  const indiaExcluded =
+    /\b(?:not|excluding|except|outside)\s+(?:in\s+)?india\b/.test(
+      normalized
+    ) ||
+    /\bindia\s+(?:is\s+)?(?:not eligible|excluded|unavailable)\b/.test(
+      normalized
     );
 
-  const locationMatches =
-    isRemoteJob ||
-    preferredLocations.some(
-      (location) =>
-        location &&
-        (
-          jobLocation.includes(location) ||
-          location.includes(jobLocation)
-        )
-    );
-
-  if (locationMatches) {
-    score += 15;
-    breakdown.location.score = 15;
-    breakdown.location.matched = true;
-  }
-
-  
-
-    // 4. Experience Match (15%)
-  const profileExperience = normalize(
-    userProfile.experience || "fresher"
+  return (
+    /\bremote\b/.test(normalized) &&
+    /\bindia\b/.test(normalized) &&
+    !indiaExcluded
   );
-
-  const jobExperience = parseExperienceRequirement(
-    job.experience
-  );
-
-  if (profileExperience === "fresher") {
-    if (jobExperience.type === "entry") {
-      score += 15;
-      breakdown.experience.score = 15;
-      breakdown.experience.matched = true;
-    } else if (jobExperience.type === "unknown") {
-      score += 7;
-      breakdown.experience.score = 7;
-      breakdown.experience.matched = false;
-    } else if (
-      (
-       jobExperience.type === "exact" &&
-       jobExperience.min <= 1
-      ) ||
-      (
-       jobExperience.type === "range" &&
-       jobExperience.max <= 1
-      )
-    ) {
-      score += 15;
-      breakdown.experience.score = 15;
-      breakdown.experience.matched = true;
-    }
-  }
-
-
-
-return {
-  score: Math.round(score),
-  breakdown,
-};
 }
+
+
+
 
 
 function getJobPriority(job) {
@@ -1415,14 +1458,11 @@ function getJobPriority(job) {
   const experienceScore =
     job.match_breakdown?.experience?.score || 0;
 
-  const jobExperience = normalize(
-    job.experience || "not specified"
-  );
+  const jobExperience = parseExperienceRequirement(job.experience);
 
   const hasExperienceMismatch =
-    normalize(profile.value?.experience || "fresher") === "fresher" &&
-    jobExperience !== "fresher" &&
-    jobExperience !== "not specified" &&
+    Boolean(profile.value?.experience_level) &&
+    jobExperience.type !== "unknown" &&
     experienceScore === 0;
 
   const jobAgeDays = job.created
@@ -1475,38 +1515,19 @@ function getExperienceWarning(job) {
     return "";
   }
 
-  const profileExperience = normalize(
-    profile.value?.experience || "fresher"
-  );
-
-  if (profileExperience !== "fresher") {
-    return "";
-  }
-
-  const requirement = parseExperienceRequirement(
-    job.experience
-  );
+  const profileExperience = profile.value?.experience_level;
+  const jobRequirement = parseExperienceRequirement(job.experience);
 
   if (
-    requirement.type === "unknown" ||
-    requirement.type === "entry"
+    !profileExperience ||
+    jobRequirement.type === "unknown" ||
+    scoreExperienceMatch(profile.value, job) > 0
   ) {
     return "";
   }
 
-  if (
-    requirement.type === "minimum" ||
-    requirement.min > 1 ||
-    requirement.max > 1
-  ) {
-    return `This job requires ${job.experience} of experience, while your profile is set to Fresher.`;
-  }
-
-  return "";
+  return `This job requires ${job.experience} of experience, while your profile is set to ${profileExperience}.`;
 }
-
-
-
 
 const matchedJobs = computed(() => {
   return jobs.value.map((job) => {
@@ -1522,19 +1543,43 @@ const matchedJobs = computed(() => {
     };
 
     const priority = getJobPriority(jobWithMatch);
+    const suitability = getFresherSuitability(jobWithMatch);
+
+    const recommendationSuitability =
+      getRecommendationSuitability(
+        jobWithMatch,
+        profile.value,
+        match.breakdown
+      );
 
     return {
       ...jobWithMatch,
       priority: priority.level,
       priority_label: priority.label,
+
+      // Existing fresher suitability remains unchanged.
+      suitability: suitability.level,
+      suitability_label: suitability.label,
+
+      // New, separate recommendation assessment.
+      recommendation_suitability: recommendationSuitability.level,
+      recommendation_suitability_label: recommendationSuitability.label,
     };
   });
 });
 
+const matchedSavedJobs = computed(() =>
+  getMatchedSavedJobs(
+    savedJobs.value,
+    jobs.value,
+    profile.value,
+  )
+);
+
 const filteredJobs = computed(() => {
   return (matchedJobs.value || []).filter((job) => {
     const searchText = keyword.value.toLowerCase().trim();
-    const searchLocation = location.value.toLowerCase().trim();
+    const searchLocation = normalizeLocation(location.value);
     const selectedJobType = jobType.value.toLowerCase().trim();
 
     const matchesKeyword =
@@ -1547,28 +1592,25 @@ const filteredJobs = computed(() => {
 
     const matchesLocation =
       !searchLocation ||
-      job.location?.toLowerCase().includes(searchLocation);
+      normalizeLocation(job.location).includes(searchLocation) ||
+      isRemoteIndiaLocation(job.location);
 
-    const matchesJobType =
-      !selectedJobType ||
-      job.job_type?.toLowerCase().includes(selectedJobType);
+    const matchesJobType = matchesJobTypeFilter(
+      job,
+      selectedJobType,
+    );
 
     const matchesRemote =
-      !remoteOnly.value ||
-      /remote|work from home|work-from-home|wfh/i.test(
-        `${job.location || ""} ${job.job_type || ""} ${job.title || ""}`
-      );
+       !remoteOnly.value ||
+       matchesRemoteOnlyFilter(job);
 
     const matchesMinMatch =
        job.match_score >= minMatch.value;
 
-    const matchesJobAge =
-       jobAge.value === "all" ||
-       !job.created ||
-      (
-         (new Date() - new Date(job.created)) /
-         (1000 * 60 * 60 * 24)
-      ) <= Number(jobAge.value);
+    const matchesJobAge = matchesJobAgeFilter(
+      job.created,
+      jobAge.value
+    );
 
     return matchesKeyword && matchesLocation && matchesJobType && matchesMinMatch && matchesRemote && matchesJobAge;
   });
@@ -1652,7 +1694,22 @@ function previousPage() {
   }
 }
 
-function handleNavigate(page) {
+function handleProfileSaved(updatedProfile) {
+  profile.value = updatedProfile;
+  currentPage.value = 1;
+}
+
+async function handleNavigate(page) {
+  if (page === "find-jobs") {
+    activePage.value = "dashboard";
+    await nextTick();
+    document.getElementById("job-search-section")?.scrollIntoView({
+      behavior: "smooth",
+      block: "start",
+    });
+    return;
+  }
+
   activePage.value = page;
 
   if (page === "saved-jobs") {
@@ -1664,43 +1721,12 @@ function handleNavigate(page) {
   }
 }
 
-function getReminderStatus(dateString) {
-  if (!dateString) {
-    return "Not Scheduled";
-  }
-
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-
-  const followUpDate = new Date(`${dateString}T00:00:00`);
-
-  if (followUpDate < today) {
-    return "Overdue";
-  }
-
-  if (followUpDate.getTime() === today.getTime()) {
-    return "Due Today";
-  }
-
-  return "Upcoming";
-}
-  const overdueReminders = computed(() =>
-  applications.value.filter(
-    (app) => getReminderStatus(app.follow_up_date) === "Overdue"
-  ).length
+const reminderCounts = computed(() =>
+  getReminderCounts(applications.value, localDate.value)
 );
-
-const remindersDueToday = computed(() =>
-  applications.value.filter(
-    (app) => getReminderStatus(app.follow_up_date) === "Due Today"
-  ).length
-);
-
-const upcomingReminders = computed(() =>
-  applications.value.filter(
-    (app) => getReminderStatus(app.follow_up_date) === "Upcoming"
-  ).length
-);
+const overdueReminders = computed(() => reminderCounts.value.overdue);
+const remindersDueToday = computed(() => reminderCounts.value.dueToday);
+const upcomingReminders = computed(() => reminderCounts.value.upcoming);
 
 const applicationStatusCounts = computed(() => {
   const statuses = [
@@ -1730,8 +1756,72 @@ function closeJobDetails() {
   selectedJob.value = null;
 }
 
+async function initializeAuthentication() {
+  try {
+    const result = await getAuthSession();
+    isAuthenticated.value = result.authenticated === true;
+  } catch (error) {
+    setCsrfToken("");
+    isAuthenticated.value = false;
+    console.error("Unable to restore the private session:", error);
+  }
+
+  await Promise.all([
+    loadJobs(),
+    loadSavedJobs(),
+    loadApplications(),
+  ]);
+}
+
+async function handleLogin() {
+  loginLoading.value = true;
+  loginError.value = "";
+
+  try {
+    await login(loginEmail.value, loginPassword.value);
+    isAuthenticated.value = true;
+    showLogin.value = false;
+    loginPassword.value = "";
+    await Promise.all([
+      loadJobs(),
+      loadSavedJobs(),
+      loadApplications(),
+    ]);
+  } catch (error) {
+    loginError.value = error.response?.status === 429
+      ? "Too many sign-in attempts. Please wait and try again."
+      : "Unable to sign in with those credentials.";
+  } finally {
+    loginLoading.value = false;
+  }
+}
+
+async function handleLogout() {
+  try {
+    await logout();
+    isAuthenticated.value = false;
+    activePage.value = "dashboard";
+    profile.value = null;
+    savedJobs.value = [];
+    savedJobIds.value = [];
+    applications.value = [];
+    await Promise.all([
+      loadJobs(),
+      loadSavedJobs(),
+      loadApplications(),
+    ]);
+  } catch (error) {
+    console.error("Unable to end the private session:", error);
+    alert("Unable to sign out. Please try again.");
+  }
+}
+
 onMounted(() => {
-  loadJobs();
-  loadSavedJobs();
+  localDateRefresh.start();
+  initializeAuthentication();
+});
+
+onUnmounted(() => {
+  localDateRefresh.stop();
 });
 </script>

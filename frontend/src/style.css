@@ -11,6 +11,24 @@ body {
   color: #172033;
 }
 
+.auth-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgba(15, 23, 42, 0.6);
+}
+
+.auth-card {
+  width: min(100%, 28rem);
+  padding: 2rem;
+  border-radius: 1rem;
+  background: #fff;
+  box-shadow: 0 1rem 3rem rgba(0, 0, 0, 0.2);
+}
+
 h1,
 h2,
 h3,
@@ -29,6 +47,65 @@ h5 {
 .job-card:hover {
   transform: translateY(-4px);
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.08) !important;
+}
+
+.job-card-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+
+.job-card-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.job-card-badges,
+.job-card-skills,
+.job-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.job-card-badges {
+  align-items: flex-start;
+  margin-bottom: 1rem;
+}
+
+.job-card-title {
+  overflow-wrap: anywhere;
+}
+
+.job-card-skills .badge {
+  margin: 0;
+}
+
+.job-card-actions {
+  margin-top: auto;
+  padding-top: 0.5rem;
+}
+
+.job-card-actions .btn {
+  flex: 1 1 7rem;
+}
+
+.job-match-breakdown {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.job-match-score {
+  display: grid;
+  gap: 0.25rem;
+  margin-top: 1rem;
+}
+
+@media (min-width: 1200px) {
+  .job-card-body.has-match-breakdown {
+    grid-template-columns: minmax(0, 1fr) minmax(145px, 0.75fr);
+  }
 }
 
 .form-control {

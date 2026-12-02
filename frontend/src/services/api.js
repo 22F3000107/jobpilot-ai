@@ -1,17 +1,51 @@
 import axios from "axios";
 
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:5000/api",
+  baseURL: "/api",
+  withCredentials: true,
   headers: {
     "Content-Type": "application/json",
   },
 });
 
+let csrfToken = "";
+
+api.interceptors.request.use((config) => {
+  if (["post", "put", "patch", "delete"].includes(
+    String(config.method || "").toLowerCase()
+  )) {
+    config.headers["X-CSRF-Token"] = csrfToken;
+  }
+  return config;
+});
+
+export const setCsrfToken = (token) => {
+  csrfToken = typeof token === "string" ? token : "";
+};
+
+export const getAuthSession = async () => {
+  const response = await api.get("/auth/me");
+  setCsrfToken(response.data.csrf_token);
+  return response.data;
+};
+
+export const login = async (email, password) => {
+  const response = await api.post("/auth/login", { email, password });
+  setCsrfToken(response.data.csrf_token);
+  return response.data;
+};
+
+export const logout = async () => {
+  const response = await api.post("/auth/logout");
+  setCsrfToken(response.data.csrf_token);
+  return response.data;
+};
+
 // ==================== JOBS API ====================
 
 
 export const getJobs = async (
-  keyword = "data analyst",
+  keyword = "",
   location = "Bengaluru",
   days = 1
 ) => {
@@ -30,6 +64,26 @@ export const getJobs = async (
 
 export const getProfile = async () => {
   const response = await api.get("/profile/");
+  return response.data;
+};
+
+export const getDemoJobs = async () => {
+  const response = await api.get("/demo/jobs/");
+  return response.data;
+};
+
+export const getDemoProfile = async () => {
+  const response = await api.get("/demo/profile/");
+  return response.data;
+};
+
+export const getDemoSavedJobs = async () => {
+  const response = await api.get("/demo/saved-jobs/");
+  return response.data;
+};
+
+export const getDemoApplications = async () => {
+  const response = await api.get("/demo/applications/");
   return response.data;
 };
 

@@ -1,0 +1,8 @@
+{
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": "https://jobpilot-ai-ivm3.onrender.com/api/$1"
+    }
+  ]
+}

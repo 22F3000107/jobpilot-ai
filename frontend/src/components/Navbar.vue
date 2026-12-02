@@ -18,7 +18,7 @@
 
       <button
         class="nav-link text-white"
-        @click="$emit('navigate', 'dashboard')"
+        @click="$emit('navigate', 'find-jobs')"
       >
         Find Jobs
       </button>
@@ -43,10 +43,32 @@
       >
         My Profile
       </button>
+
+      <button
+        v-if="isAuthenticated"
+        class="btn btn-outline-light btn-sm"
+        @click="$emit('logout')"
+      >
+        Sign out
+      </button>
+      <button
+        v-else
+        class="btn btn-outline-info btn-sm"
+        @click="$emit('login')"
+      >
+        Private account
+      </button>
     </div>
   </nav>
 </template>
 
 <script setup>
-defineEmits(["navigate"]);
+defineProps({
+  isAuthenticated: {
+    type: Boolean,
+    default: false,
+  },
+});
+
+defineEmits(["navigate", "login", "logout"]);
 </script>

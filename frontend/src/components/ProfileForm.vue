@@ -125,9 +125,9 @@
           <button
             type="submit"
             class="btn btn-primary px-4 py-2"
-            :disabled="saving || isDemoMode"
+            :disabled="saving || props.demoMode"
           >
-            {{ isDemoMode ? "View Only — Demo Mode" : saving ? "Saving..." : "Save Profile" }}
+            {{ props.demoMode ? "View Only — Demo Mode" : saving ? "Saving..." : "Save Profile" }}
           </button>
 
         </form>
@@ -137,9 +137,19 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from "vue";
-import { getProfile, saveProfile } from "../services/api";
-const isDemoMode = import.meta.env.VITE_DEMO_MODE === "true";
+import { ref, reactive, onMounted, watch } from "vue";
+import {
+  getDemoProfile,
+  getProfile,
+  saveProfile,
+} from "../services/api";
+const props = defineProps({
+  demoMode: {
+    type: Boolean,
+    default: false,
+  },
+});
+const emit = defineEmits(["profile-saved"]);
 
 const form = reactive({
   full_name: "",
@@ -163,9 +173,18 @@ function toList(value) {
     .filter(Boolean);
 }
 
+const profileData = {
+  ...form,
+  skills: toList(skillsText.value),
+  preferred_roles: toList(rolesText.value),
+  preferred_locations: toList(locationsText.value),
+};
+
 async function loadProfile() {
   try {
-    const profile = await getProfile();
+    const profile = props.demoMode
+      ? await getDemoProfile()
+      : await getProfile();
 
     form.full_name = profile.full_name || "";
     form.email = profile.email || "";
@@ -183,7 +202,7 @@ async function loadProfile() {
 }
 
 async function handleSave() {
-  if (isDemoMode) {
+  if (props.demoMode) {
     errorMessage.value = "Profile editing is disabled in this public demo.";
     successMessage.value = "";
     return;
@@ -203,6 +222,7 @@ async function handleSave() {
   try {
     const response = await saveProfile(profileData);
 
+    emit("profile-saved", response.profile);
     successMessage.value = response.message || "Profile saved successfully!";
   } catch (error) {
     errorMessage.value =
@@ -215,4 +235,9 @@ async function handleSave() {
 onMounted(() => {
   loadProfile();
 });
+
+watch(
+  () => props.demoMode,
+  () => loadProfile(),
+);
 </script>
