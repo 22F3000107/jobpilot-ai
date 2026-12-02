@@ -1,15 +1,11 @@
-from flask import Blueprint, request, jsonify, current_app
+from flask import Blueprint, g, request, jsonify
 from datetime import date
 from models import db, Application
+from job_ids import normalize_job_id
+from security import protect_private_request
 
 applications_bp = Blueprint("applications", __name__)
-
-@applications_bp.before_request
-def protect_demo_applications():
-    if current_app.config.get("DEMO_MODE", False):
-        return jsonify({
-            "error": "Applications is disabled in public demo mode."
-        }), 403
+applications_bp.before_request(protect_private_request)
 
 VALID_STATUSES = [
     "Applied",
@@ -23,9 +19,12 @@ VALID_STATUSES = [
 # GET: Retrieve all applications
 @applications_bp.route("/", methods=["GET"])
 def get_applications():
-    applications = Application.query.order_by(
-        Application.applied_at.desc()
-    ).all()
+    applications = (
+        Application.query
+        .filter_by(user_id=g.current_user.id)
+        .order_by(Application.applied_at.desc())
+        .all()
+    )
 
     return jsonify([app.to_dict() for app in applications]), 200
 
@@ -35,7 +34,7 @@ def get_applications():
 def create_application():
     data = request.get_json() or {}
 
-    required_fields = ["job_id", "title", "company"]
+    required_fields = ["title", "company"]
 
     for field in required_fields:
         if not data.get(field):
@@ -43,10 +42,19 @@ def create_application():
                 "message": f"{field} is required"
             }), 400
 
+    if "job_id" not in data or data["job_id"] is None or data["job_id"] == "":
+        return jsonify({"message": "job_id is required"}), 400
+
+    try:
+        job_id = normalize_job_id(data.get("job_id"))
+    except ValueError as error:
+        return jsonify({"message": str(error)}), 400
+
       
     # Prevent duplicate applications for the same job
     existing_application = Application.query.filter_by(
-        job_id=data["job_id"]
+        user_id=g.current_user.id,
+        job_id=job_id
     ).first()
 
     if existing_application:
@@ -55,21 +63,28 @@ def create_application():
             "application": existing_application.to_dict(),
         }), 409
         
+    try:
+        follow_up_date = (
+            date.fromisoformat(data["follow_up_date"])
+            if data.get("follow_up_date")
+            else None
+        )
+    except (ValueError, TypeError):
+        return jsonify({
+            "message": "Invalid follow-up date. Use YYYY-MM-DD format."
+        }), 400
 
     
     application = Application(
-        job_id=data["job_id"],
+        user_id=g.current_user.id,
+        job_id=job_id,
         title=data["title"],
         company=data["company"],
         location=data.get("location"),
         job_type=data.get("job_type"),
         status="Applied",
         notes=data.get("notes"),
-        follow_up_date=(
-           date.fromisoformat(data["follow_up_date"])
-           if data.get("follow_up_date")
-           else None
-        ),
+        follow_up_date=follow_up_date,
         apply_url=data.get("apply_url"),
     )
 
@@ -85,7 +100,10 @@ def create_application():
 # PATCH: Update application status or notes
 @applications_bp.route("/<int:application_id>", methods=["PATCH"])
 def update_application(application_id):
-    application = db.session.get(Application, application_id)
+    application = Application.query.filter_by(
+        id=application_id,
+        user_id=g.current_user.id,
+    ).first()
 
     if not application:
         return jsonify({"message": "Application not found"}), 404
@@ -127,7 +145,10 @@ def update_application(application_id):
 # DELETE: Remove an application
 @applications_bp.route("/<int:application_id>", methods=["DELETE"])
 def delete_application(application_id):
-    application = db.session.get(Application, application_id)
+    application = Application.query.filter_by(
+        id=application_id,
+        user_id=g.current_user.id,
+    ).first()
 
     if not application:
         return jsonify({"message": "Application not found"}), 404
