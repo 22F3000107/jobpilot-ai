@@ -1,0 +1,32 @@
+name: Job alerts
+
+on:
+  schedule:
+    - cron: "0 */2 * * *"
+  workflow_dispatch:
+
+jobs:
+  send-alerts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      JOBPILOT_ENV: production
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+      JOB_ALERT_RECIPIENT: ${{ secrets.JOB_ALERT_RECIPIENT }}
+      JOB_ALERT_FROM: "JobPilot <onboarding@resend.dev>"
+      JOB_ALERTS_ENABLED: "true"
+      JOB_PROVIDER_DISCOVERY_ENABLED: "true"
+      ADZUNA_APP_ID: ${{ secrets.ADZUNA_APP_ID }}
+      ADZUNA_APP_KEY: ${{ secrets.ADZUNA_APP_KEY }}
+      GREENHOUSE_BOARD_TOKENS: ${{ secrets.GREENHOUSE_BOARD_TOKENS }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements.txt
+      - run: flask --app app send-job-alerts
