@@ -19,6 +19,11 @@ class EntryLevelFilterTests(unittest.TestCase):
         self.assertTrue(is_entry_level_title("Junior Data Scientist"))
         self.assertTrue(is_entry_level_title("Python Developer"))
 
+    def test_rejects_avp_and_vp_titles(self):
+        self.assertFalse(is_entry_level_title("AVP-Product Analyst- Digital Assets"))
+        self.assertFalse(is_entry_level_title("VP of Data"))
+        self.assertTrue(is_entry_level_title("Data Analyst Intern"))
+
     def test_experience_thresholds(self):
         self.assertFalse(is_entry_level_experience("3-6 years"))
         self.assertFalse(is_entry_level_experience("2+ years"))

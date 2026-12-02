@@ -705,7 +705,7 @@ RELEVANT_TITLE_TERMS = (
     "bi analyst",
 )
 SENIOR_TITLE_PATTERN = re.compile(
-    r"\b(senior|sr|lead|principal|staff|manager|head|director|architect|vp)\b",
+    r"\b(senior|sr|lead|principal|staff|manager|head|director|architect|vp|avp|svp|evp)\b",
     re.IGNORECASE,
 )
 
