@@ -21,3 +21,5 @@ frontend/dist/
 
 # macOS
 .DS_Store
+.neon
+.env.local
